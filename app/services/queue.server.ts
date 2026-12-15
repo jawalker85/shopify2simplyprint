@@ -418,7 +418,7 @@ export async function processOrderForQueue(
         printsToQueue,
         {
           group: settings.queue_group ?? undefined,
-          filamentColor: mapping.filament_color || undefined,
+          filamentColor: settings.filament_color_enabled ? (mapping.filament_color || undefined) : undefined,
         }
       );
 
