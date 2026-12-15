@@ -452,13 +452,13 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
         updates.push(
           env.DB.prepare(
             `UPDATE product_mappings SET shopify_sku = ?, shopify_barcode = ?, shopify_title = ?, shopify_variant_title = ?, filament_color = ?, updated_at = unixepoch() WHERE id = ?`
-          ).bind(v.sku, v.barcode, v.productTitle, variantTitle, variantTitle, ex.id)
+          ).bind(v.sku, v.barcode, v.productTitle, variantTitle, null, ex.id)
         );
       } else {
         inserts.push(
           env.DB.prepare(
             `INSERT INTO product_mappings (shop_id, shopify_product_id, shopify_variant_id, shopify_sku, shopify_barcode, shopify_title, shopify_variant_title, filament_color, yield_per_print, is_auto_mapped) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0)`
-          ).bind(shop.id, v.productId, v.variantId, v.sku, v.barcode, v.productTitle, variantTitle, variantTitle)
+          ).bind(shop.id, v.productId, v.variantId, v.sku, v.barcode, v.productTitle, variantTitle, null)
         );
       }
     }
@@ -593,7 +593,7 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
                 env.ENCRYPTION_KEY,
                 fileMapping.simplyprint_file_id,
                 printsNeeded,
-                { filamentColor: mapping.filament_color || undefined }
+                { filamentColor: settings.filament_color_enabled ? (mapping.filament_color || undefined) : undefined }
               );
 
               if (queueResult.success) {
