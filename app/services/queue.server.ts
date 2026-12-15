@@ -7,8 +7,10 @@ import {
   type ProductMapping,
 } from "~/models/product-mapping.server";
 import {
+  claimQueueFile,
   createQueueLog,
   hasOrderBeenQueued,
+  releaseQueueClaim,
 } from "~/models/queue-log.server";
 import { createSyncLog } from "~/models/sync-log.server";
 import { addToQueue } from "./simplyprint-api.server";
@@ -423,6 +425,16 @@ const settings = getShopSettings(shop);
 
       if (printsToQueue === 0) continue;
 
+      // Atomic claim before AddItem: ORDERS_CREATE + ORDERS_PAID can run
+      // concurrently and both pass hasOrderBeenQueued above. Only the
+      // handler that wins the claim queues this file; the loser skips it
+      // as already queued. hasOrderBeenQueued stays as the pre-check for
+      // orders queued before claims existed.
+      const claimed = await claimQueueFile(
+        db, shop.id, order.id, lineItem.id, fileMapping.simplyprint_file_id
+      );
+      if (!claimed) continue;
+
       const noteText = `Order #${order.orderNumber}${lineItem.variantTitle ? ` - ${lineItem.variantTitle}` : ""}${/table stand/i.test(fileMapping.simplyprint_file_name ?? "") ? "" : goldFinishNote}`;
       const queueResult = await addToQueue(
         shop.simplyprint_api_key,
@@ -458,6 +470,15 @@ const settings = getShopSettings(shop);
       } else {
         filesFailed++;
         fileErrors.push(`${fileMapping.simplyprint_file_name}: ${queueResult.error}`);
+
+        // Nothing was queued, so free the claim for a later retry.
+        try {
+          await releaseQueueClaim(
+            db, shop.id, order.id, lineItem.id, fileMapping.simplyprint_file_id
+          );
+        } catch (releaseError) {
+          console.error("Failed to release queue claim:", releaseError);
+        }
 
         await createQueueLog(db, {
           shop_id: shop.id,
