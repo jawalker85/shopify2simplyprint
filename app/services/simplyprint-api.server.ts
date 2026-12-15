@@ -173,6 +173,7 @@ export async function addToQueue(
     tags?: string[];
     forPrinters?: string[];
     filamentColor?: string;
+    note?: string;
   }
 ): Promise<{ success: boolean; queueItemId?: string; error?: string }> {
   try {
@@ -194,16 +195,33 @@ export async function addToQueue(
       };
     }
 
-    const response = await makeRequest<{ created_id?: number }>(
+    const response = await makeRequest<{ created_id?: number; id?: number }>(
       config,
       "/queue/AddItem",
       "POST",
       body
     );
 
+    const queueItemId = response.created_id ?? response.id;
+
+    // AddItem has no note field; set it with a follow-up UpdateItem call.
+    // A note failure must not fail the queueing itself.
+    if (options?.note && queueItemId) {
+      try {
+        await makeRequest(
+          config,
+          `/queue/UpdateItem?job=${queueItemId}`,
+          "POST",
+          { note: options.note }
+        );
+      } catch (noteError) {
+        console.error(`Failed to set note on queue item ${queueItemId}:`, noteError);
+      }
+    }
+
     return {
       success: true,
-      queueItemId: response.created_id?.toString(),
+      queueItemId: queueItemId?.toString(),
     };
   } catch (error) {
     return {
