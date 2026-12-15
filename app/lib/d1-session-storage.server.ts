@@ -17,7 +17,9 @@ const CREATE_SESSIONS_TABLE = `
     accountOwner INTEGER DEFAULT 0,
     locale TEXT,
     collaborator INTEGER DEFAULT 0,
-    emailVerified INTEGER DEFAULT 0
+    emailVerified INTEGER DEFAULT 0,
+    refreshToken TEXT,
+    refreshTokenExpires INTEGER
   )
 `;
 
@@ -38,6 +40,10 @@ export class D1SessionStorage implements SessionStorage {
     try {
       await this.db.prepare(CREATE_SESSIONS_TABLE).run();
       await this.db.prepare(CREATE_SESSIONS_INDEX).run();
+      // Existing tables predate expiring offline tokens; add refresh columns.
+      for (const col of ["refreshToken TEXT", "refreshTokenExpires INTEGER"]) {
+        try { await this.db.prepare(`ALTER TABLE shopify_sessions ADD COLUMN ${col}`).run(); } catch { /* already exists */ }
+      }
       this.initialized = true;
     } catch (error) {
       // Table might already exist, that's fine
@@ -54,8 +60,8 @@ export class D1SessionStorage implements SessionStorage {
     const query = `
       INSERT OR REPLACE INTO shopify_sessions (
         id, shop, state, isOnline, scope, expires, accessToken,
-        userId, firstName, lastName, email, accountOwner, locale, collaborator, emailVerified
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        userId, firstName, lastName, email, accountOwner, locale, collaborator, emailVerified, refreshToken, refreshTokenExpires
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     await this.db
@@ -75,7 +81,9 @@ export class D1SessionStorage implements SessionStorage {
         entries.accountOwner,
         entries.locale,
         entries.collaborator,
-        entries.emailVerified
+        entries.emailVerified,
+        entries.refreshToken,
+        entries.refreshTokenExpires
       )
       .run();
 
@@ -150,6 +158,8 @@ interface SessionRow {
   locale: string | null;
   collaborator: number;
   emailVerified: number;
+  refreshToken: string | null;
+  refreshTokenExpires: number | null;
 }
 
 interface SessionEntries {
@@ -168,6 +178,8 @@ interface SessionEntries {
   locale: string | null;
   collaborator: number;
   emailVerified: number;
+  refreshToken: string | null;
+  refreshTokenExpires: number | null;
 }
 
 function sessionToEntries(session: Session): SessionEntries {
@@ -187,6 +199,8 @@ function sessionToEntries(session: Session): SessionEntries {
     locale: session.onlineAccessInfo?.associated_user?.locale || null,
     collaborator: session.onlineAccessInfo?.associated_user?.collaborator ? 1 : 0,
     emailVerified: session.onlineAccessInfo?.associated_user?.email_verified ? 1 : 0,
+    refreshToken: (session as any).refreshToken || null,
+    refreshTokenExpires: (session as any).refreshTokenExpires ? new Date((session as any).refreshTokenExpires).getTime() : null,
   };
 }
 
@@ -220,7 +234,9 @@ function rowToSession(row: SessionRow): Session {
     isOnline: Boolean(row.isOnline),
     scope: row.scope || undefined,
     accessToken: row.accessToken || undefined,
-  };
+    refreshToken: row.refreshToken || undefined,
+    refreshTokenExpires: row.refreshTokenExpires ? new Date(row.refreshTokenExpires) : undefined,
+  } as any;
 
   if (row.expires) {
     sessionData.expires = new Date(row.expires);
