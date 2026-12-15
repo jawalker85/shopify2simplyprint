@@ -423,6 +423,7 @@ const settings = getShopSettings(shop);
 
       if (printsToQueue === 0) continue;
 
+      const noteText = `Order #${order.orderNumber}${lineItem.variantTitle ? ` - ${lineItem.variantTitle}` : ""}${/table stand/i.test(fileMapping.simplyprint_file_name ?? "") ? "" : goldFinishNote}`;
       const queueResult = await addToQueue(
         shop.simplyprint_api_key,
         shop.simplyprint_company_id,
@@ -432,7 +433,8 @@ const settings = getShopSettings(shop);
         {
           group: settings.queue_group ?? undefined,
           filamentColor: settings.filament_color_enabled ? (mapping.filament_color || undefined) : undefined,
-          note: `Order #${order.orderNumber}${lineItem.variantTitle ? ` - ${lineItem.variantTitle}` : ""}${/table stand/i.test(fileMapping.simplyprint_file_name ?? "") ? "" : goldFinishNote}`,
+          note: noteText,
+          orderField: noteText,
         }
       );
 
