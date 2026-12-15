@@ -419,7 +419,7 @@ export async function processOrderForQueue(
         {
           group: settings.queue_group ?? undefined,
           filamentColor: settings.filament_color_enabled ? (mapping.filament_color || undefined) : undefined,
-          note: `Order #${order.orderNumber}`,
+          note: `Order #${order.orderNumber}${lineItem.variantTitle ? ` - ${lineItem.variantTitle}` : ""}`,
         }
       );
 
