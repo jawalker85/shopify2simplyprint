@@ -339,7 +339,7 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
               node {
                 id
                 title
-                variants(first: 30) {
+                variants(first: 100) {
                   edges {
                     node {
                       id
@@ -347,6 +347,10 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
                       sku
                       barcode
                     }
+                    cursor
+                  }
+                  pageInfo {
+                    hasNextPage
                   }
                 }
               }
@@ -379,16 +383,55 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
         cursor = productEdge.cursor;
         const productId = product.id.replace("gid://shopify/Product/", "");
 
-        for (const variantEdge of product.variants.edges) {
-          const variant = variantEdge.node;
-          allVariants.push({
-            productId,
-            productTitle: product.title,
-            variantId: variant.id.replace("gid://shopify/ProductVariant/", ""),
-            variantTitle: variant.title,
-            sku: variant.sku,
-            barcode: variant.barcode,
-          });
+        // A product can have more variants than one page returns (e.g.
+        // Whitetail Euro has 81). Keep fetching variant pages for this
+        // product until Shopify says there are no more, otherwise the
+        // extra variants silently never sync and can never be mapped.
+        let variantEdges = product.variants.edges;
+        let variantsHasNext = product.variants.pageInfo?.hasNextPage || false;
+        while (true) {
+          for (const variantEdge of variantEdges) {
+            const variant = variantEdge.node;
+            allVariants.push({
+              productId,
+              productTitle: product.title,
+              variantId: variant.id.replace("gid://shopify/ProductVariant/", ""),
+              variantTitle: variant.title,
+              sku: variant.sku,
+              barcode: variant.barcode,
+            });
+          }
+          if (!variantsHasNext) break;
+          const lastVariantCursor = variantEdges[variantEdges.length - 1]?.cursor;
+          if (!lastVariantCursor) break;
+          const variantResponse = await admin.graphql(`
+            query {
+              product(id: "${product.id}") {
+                variants(first: 100, after: "${lastVariantCursor}") {
+                  edges {
+                    node {
+                      id
+                      title
+                      sku
+                      barcode
+                    }
+                    cursor
+                  }
+                  pageInfo {
+                    hasNextPage
+                  }
+                }
+              }
+            }
+          `);
+          const variantData: any = await variantResponse.json();
+          if (variantData.errors?.length) {
+            const message = variantData.errors.map((e: { message: string }) => e.message).join("; ");
+            throw new Error(`Shopify rejected the variant query for ${product.title}: ${message}`);
+          }
+          variantEdges = variantData.data?.product?.variants?.edges || [];
+          variantsHasNext = variantData.data?.product?.variants?.pageInfo?.hasNextPage || false;
+          if (!variantEdges.length) break;
         }
       }
     }
