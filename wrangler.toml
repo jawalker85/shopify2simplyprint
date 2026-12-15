@@ -19,7 +19,8 @@ database_id = "09bbf7d7-62fc-4826-9063-1d395d712aa3"
 # The public URL of this Worker. After your first deploy, set this to the URL
 # Cloudflare assigned you (for example https://shopify2simplyprint.<your-subdomain>.workers.dev)
 # or your own custom domain, then redeploy.
-SHOPIFY_APP_URL = "https://shopify2simplyprint.<your-subdomain>.workers.dev"
+SHOPIFY_APP_URL = "https://shopify2simplyprint.jawalker85-21b.workers.dev"
+SCOPES = "read_products,read_orders,write_inventory"
 
 # The Client ID of your Shopify app, from the Shopify Partner Dashboard.
 # This is not a secret. The client secret is stored separately, see README.
@@ -29,3 +30,9 @@ SHOPIFY_API_KEY = "80b2c1f05a3736f32d8035a09aff5911"
 #   npx wrangler secret put SHOPIFY_API_SECRET
 #   npx wrangler secret put ENCRYPTION_KEY
 # See .dev.vars.example for local development.
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+persist = true
