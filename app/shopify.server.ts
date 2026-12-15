@@ -104,6 +104,9 @@ export function getShopify() {
     },
     future: {
       unstable_newEmbeddedAuthStrategy: true,
+      // Required for custom apps created on/after Dec 1, 2026: Shopify
+      // rejects non-expiring offline tokens for the Admin API (403).
+      expiringOfflineAccessTokens: true,
     },
   });
 
