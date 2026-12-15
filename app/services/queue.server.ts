@@ -281,7 +281,20 @@ export async function processOrderForQueue(
     return result;
   }
 
-  const settings = getShopSettings(shop);
+const settings = getShopSettings(shop);
+
+  // Gold Finish is a hand-applied add-on with no print file, so its line item
+  // never queues a job of its own. Flag it on the skull jobs' notes instead,
+  // or the queue gives no sign the finish was paid for.
+  const goldFinishQty = order.lineItems
+    .filter(
+      (item) =>
+        item.productId === "9488928800990" ||
+        item.title.trim().toLowerCase() === "gold finish"
+    )
+    .reduce((sum, item) => sum + item.quantity, 0);
+  const goldFinishNote =
+    goldFinishQty > 0 ? ` + GOLD FINISH x${goldFinishQty} on this order` : "";
 
   for (const lineItem of order.lineItems) {
     result.itemsProcessed++;
@@ -419,7 +432,7 @@ export async function processOrderForQueue(
         {
           group: settings.queue_group ?? undefined,
           filamentColor: settings.filament_color_enabled ? (mapping.filament_color || undefined) : undefined,
-          note: `Order #${order.orderNumber}${lineItem.variantTitle ? ` - ${lineItem.variantTitle}` : ""}`,
+          note: `Order #${order.orderNumber}${lineItem.variantTitle ? ` - ${lineItem.variantTitle}` : ""}${/table stand/i.test(fileMapping.simplyprint_file_name ?? "") ? "" : goldFinishNote}`,
         }
       );
 
