@@ -156,6 +156,68 @@ export async function getRecentQueueActivity(
   return result.results;
 }
 
+// Atomic per-file claim, taken BEFORE calling SimplyPrint AddItem.
+//
+// ORDERS_CREATE and ORDERS_PAID can fire in the same second for one paid
+// order; both handlers then pass the hasOrderBeenQueued check before either
+// writes its queue_log row, and the order queues twice (order #1538).
+// A PRIMARY KEY insert is atomic in D1/SQLite: exactly one handler's
+// INSERT OR IGNORE changes a row, the other changes none and skips.
+// The table is created lazily so no manual D1 migration step is needed.
+async function ensureQueueClaimsTable(db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS queue_claims (
+        shop_id INTEGER NOT NULL,
+        shopify_order_id TEXT NOT NULL,
+        shopify_line_item_id TEXT NOT NULL,
+        simplyprint_file_id TEXT NOT NULL,
+        claimed_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        PRIMARY KEY (shop_id, shopify_order_id, shopify_line_item_id, simplyprint_file_id)
+      )`
+    )
+    .run();
+}
+
+export async function claimQueueFile(
+  db: D1Database,
+  shopId: number,
+  orderId: string,
+  lineItemId: string,
+  simplyprintFileId: string
+): Promise<boolean> {
+  await ensureQueueClaimsTable(db);
+  const result = await db
+    .prepare(
+      `INSERT OR IGNORE INTO queue_claims (
+        shop_id, shopify_order_id, shopify_line_item_id, simplyprint_file_id
+      ) VALUES (?, ?, ?, ?)`
+    )
+    .bind(shopId, orderId, lineItemId, simplyprintFileId)
+    .run();
+  return result.meta.changes === 1;
+}
+
+// Release a claim after a failed AddItem so a later retry (webhook redelivery
+// or manual Process Order) can claim and queue the file again.
+export async function releaseQueueClaim(
+  db: D1Database,
+  shopId: number,
+  orderId: string,
+  lineItemId: string,
+  simplyprintFileId: string
+): Promise<void> {
+  await ensureQueueClaimsTable(db);
+  await db
+    .prepare(
+      `DELETE FROM queue_claims
+       WHERE shop_id = ? AND shopify_order_id = ?
+         AND shopify_line_item_id = ? AND simplyprint_file_id = ?`
+    )
+    .bind(shopId, orderId, lineItemId, simplyprintFileId)
+    .run();
+}
+
 export async function hasOrderBeenQueued(
   db: D1Database,
   shopId: number,
