@@ -173,7 +173,8 @@ export async function addToQueue(
     tags?: string[];
     forPrinters?: string[];
     filamentColor?: string;
-    note?: string;
+note?: string;
+    orderField?: string;
   }
 ): Promise<{ success: boolean; queueItemId?: string; error?: string }> {
   try {
@@ -195,12 +196,24 @@ export async function addToQueue(
       };
     }
 
-    const response = await makeRequest<{ created_id?: number; id?: number }>(
-      config,
-      "/queue/AddItem",
-      "POST",
-      body
-    );
+    // "Order" custom field (fieldId "order", print_queue text): shows as a
+    // queue column in the web panel, unlike the note which hides behind an icon.
+    if (options?.orderField) {
+      body.custom_fields = [
+        { customFieldId: "order", value: { string: options.orderField } },
+      ];
+    }
+
+    let response: { created_id?: number; id?: number };
+    try {
+      response = await makeRequest(config, "/queue/AddItem", "POST", body);
+    } catch (addError) {
+      // A custom-field format error must never break queueing: retry bare.
+      if (!body.custom_fields) throw addError;
+      console.error("AddItem with custom_fields failed, retrying without:", addError);
+      delete body.custom_fields;
+      response = await makeRequest(config, "/queue/AddItem", "POST", body);
+    }
 
     const queueItemId = response.created_id ?? response.id;
 
